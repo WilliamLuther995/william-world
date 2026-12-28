@@ -1,8 +1,80 @@
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto'),model=require('./dist/oc-model.js');
-function createStore(directory=path.resolve(__dirname,'.sites-runtime/oc-archive')){fs.mkdirSync(directory,{recursive:true});const file=path.join(directory,'archive.json');let db={version:1,projects:[],keys:[]};if(fs.existsSync(file)){try{db=JSON.parse(fs.readFileSync(file,'utf8'));if(db.version!==1||!Array.isArray(db.projects)||!Array.isArray(db.keys))throw new Error();}catch{throw new Error('OC数据文件损坏，已停止写入，请从备份恢复');}}
-  function commit(next){const tmp=file+'.tmp';try{fs.writeFileSync(tmp,JSON.stringify(next),{mode:0o600});fs.renameSync(tmp,file);db=next;}finally{try{fs.unlinkSync(tmp);}catch{}}}
-  function get(id){const p=db.projects.find(p=>p.id===id);if(!p)model.error('档案项目不存在',404);return model.normalize(structuredClone(p));}
-  const digest=value=>crypto.createHash('sha256').update(value).digest('hex');
-  return {list(){return db.projects.map(p=>{const {entities,history,versions,requests,...meta}=p;return {...meta,...model.stats(model.normalize({entities:p.entities.map(e=>({...e}))}))};});},get,create(input){const p=model.create(input),next=structuredClone(db);next.projects.push(p);commit(next);return p;},import(value){const p=model.validateImport(value),next=structuredClone(db);next.projects.push(p);commit(next);return p;},update(id,input,actor){const result=model.apply(get(id),input,actor);if(!result.replayed){const next=structuredClone(db);next.projects[next.projects.findIndex(p=>p.id===id)]=result.project;commit(next);}return result;},key(id){get(id);const token='oc_'+crypto.randomBytes(32).toString('base64url'),next=structuredClone(db);next.keys=next.keys.filter(k=>k.projectId!==id);next.keys.push({projectId:id,hash:digest(token),createdAt:new Date().toISOString()});commit(next);return token;},revoke(id){get(id);const next=structuredClone(db);next.keys=next.keys.filter(k=>k.projectId!==id);commit(next);},authorize(token,id){if(typeof token!=='string')return false;const hash=digest(token);return db.keys.some(k=>k.projectId===id&&k.hash===hash);},export(id){return {format:'william-oc-archive',version:1,exportedAt:new Date().toISOString(),project:get(id)};}};
+const digest=value=>crypto.createHash('sha256').update(value).digest('hex');
+
+function appendEntities(target,source){
+  const ids=new Map(source.entities.map(e=>[e.id,crypto.randomUUID()]));
+  for(const e of source.entities){
+    target.entities.push({...e,id:ids.get(e.id),links:e.links.map(id=>ids.get(id)).filter(Boolean),
+      archived:!!e.archived||source.stage==='archived'});
+  }
+}
+
+function migrate(old){
+  const [first,...others]=old.projects;
+  const library=first||model.create({title:'OC 档案馆'});
+  for(const e of library.entities)if(library.stage==='archived')e.archived=true;
+  library.stage='draft';
+  for(const other of others){
+    appendEntities(library,other);
+    library.versions.push(...other.versions);
+    library.history.push(...other.history);
+  }
+  library.history.sort((a,b)=>b.at.localeCompare(a.at));
+  if(others.length)library.revision++;
+  // Never grant a previously scoped key access to other collections.
+  const key=others.length?null:old.keys.find(k=>k.projectId===library.id);
+  return {version:2,library:model.normalize(library),key:key?.hash||null};
+}
+
+function createStore(directory=path.resolve(__dirname,'.sites-runtime/oc-archive')){
+  fs.mkdirSync(directory,{recursive:true});
+  const file=path.join(directory,'archive.json');
+  let db;
+  if(fs.existsSync(file)){
+    const raw=JSON.parse(fs.readFileSync(file,'utf8'));
+    if(raw.version===1&&Array.isArray(raw.projects)&&Array.isArray(raw.keys)){
+      db=migrate(raw);
+      const backup=path.join(directory,'archive-v1.original.json');
+      if(!fs.existsSync(backup))fs.copyFileSync(file,backup,fs.constants.COPYFILE_EXCL);
+    }else if(raw.version===2&&Array.isArray(raw.library?.entities))db=raw;
+    else throw new Error('无法识别档案格式，已停止写入');
+  }else db=migrate({projects:[],keys:[]});
+  function commit(next){
+    const tmp=file+'.tmp';
+    try{
+      fs.writeFileSync(tmp,JSON.stringify(next),{mode:0o600});
+      fs.renameSync(tmp,file);
+      db=next;
+    }finally{if(fs.existsSync(tmp))fs.unlinkSync(tmp);}
+  }
+  function get(id=db.library.id){
+    if(id!==db.library.id)model.error('档案库不存在',404);
+    return structuredClone(db.library);
+  }
+  return {
+    get, id:()=>db.library.id, revision:()=>db.library.revision,
+    import(value){
+      const incoming=model.validateImport(value),library=get();
+      appendEntities(library,incoming);
+      library.updatedAt=new Date().toISOString();
+      library.revision++;
+      library.history.unshift({id:crypto.randomUUID(),at:library.updatedAt,actor:'user',note:'导入备份',changes:['新增 '+incoming.entities.length+' 份档案']});
+      commit({...db,library});
+      return library;
+    },
+    update(id,input,actor){
+      const result=model.apply(get(id),input,actor);
+      if(!result.replayed)commit({...db,library:result.project});
+      return result;
+    },
+    key(){
+      const token='oc_'+crypto.randomBytes(32).toString('base64url');
+      commit({...db,key:digest(token)});
+      return token;
+    },
+    revoke(){commit({...db,key:null});},
+    authorize(token,id){return id===db.library.id&&typeof token==='string'&&db.key===digest(token);},
+    export(id){return {format:'william-oc-archive',version:1,exportedAt:new Date().toISOString(),project:get(id)};}
+  };
 }
 module.exports={createStore};
