@@ -9,8 +9,9 @@ function fail(e){notice(e.message||'暂时无法连接档案库，请检查本�
 async function update(operations,note){if(busy)throw new Error('正在保存，请稍候');busy=true;try{const data=await api('','PATCH',{expectedRevision:project.revision,requestId:crypto.randomUUID(),source:'档案馆手动编辑',note,operations});project=data.project;render();notice('已保存 · '+date(project.updatedAt));return data;}catch(e){if(e.status===409){const current=await api('').catch(()=>null);if(current){project=current.project;render();}e.message+='。你的输入仍保留在编辑框，请核对最新内容后再保存。';}throw e;}finally{busy=false;}}
 const status=f=>`<span class="status ${f.status}">${M.statuses[f.status]}</span>`;
 const editable=()=>!isDemo()&&online;
-const names={overview:'总览',...M.kinds,favorites:'收藏',tags:'标签',history:'修改记录',related:'关联图谱',versions:'设计版本',archived:'已归档'};
+const names={overview:'总览',...M.kinds,ideas:'灵感池',chronicle:'时间线',favorites:'收藏',tags:'标签',history:'修改记录',related:'关联图谱',versions:'设计版本',archived:'已归档'};
 const icons={
+ ideas:'M12 2 15 9 22 12 15 15 12 22 9 15 2 12 9 9Z',chronicle:'M3 6h18M3 18h18M8 3v6M16 15v6M8 6l8 12',
  archived:'M3 4h18v5H3zM5 9v12h14V9M10 13h4',
  overview:'M2 11 12 3l10 8M5 9v12h5v-7h4v7h5V9',
  character:'M17 7a5 5 0 1 1-10 0 5 5 0 1 1 10 0M3 21v-2a9 6 0 0 1 18 0v2Z',
@@ -42,6 +43,95 @@ const demo={id:'demo',title:'示例 · 星海来信',stage:'archived',history:[]
  ['story','昼夜十五千子',7,'钟楼的影子第一次越过城墙。','短篇'],
  ['character','温蒂',8,'她擅长修好一切会发出声音的东西。','钟表匠']
 ].map(([kind,name,n,summary,tag,label,value],i)=>({id:'d'+i,kind,name,image:'observatory/planet'+n+'.webp',summary,tags:[tag],links:i===0?['d1','d2']:i===4?['d8']:[],favorite:i===2,fields:label?[{label,value,status:'confirmed'}]:[]}))};
+// Each view reads the same archive. Example records stay browser-only.
+const [traveler,city,tale]=demo.entities;
+const sampleArt=(name,src,phase)=>({id:src,src:'observatory/'+src+'.webp',name,phase,pins:[],x:50,y:50,scale:1});
+traveler.gallery=[sampleArt('远行礼装','traveler','定稿'),sampleArt('站台来信','letter','旧版')];
+traveler.gallery[0].y=15;
+traveler.coverId='traveler';traveler.avatarId='primary';
+traveler.relations=[{target:'d8',name:'寄信给',when:'涨潮前',note:'艾琳给温蒂寄去一张没有日期的车票。'},{target:'d1',name:'出生于'},{target:'d2',name:'主角'}];
+traveler.fields.push({label:'不肯拆开的信',value:'她或许并不害怕告别。真正让她迟疑的，是回到原地时，已经没有人认得她。',status:'interpretation'});
+city.gallery=[sampleArt('旧城与潮汐港','harbor','地图')];
+city.coverId='harbor';
+city.gallery[0].pins=[{x:46,y:39,text:'中央钟楼 · 涨潮时从水下传来报时声。'},{x:79,y:68,text:'守夜灯塔 · 每夜最后一班船在这里靠岸。'}];
+city.fields.push({label:'潮汐历',value:'从第一班夜渡起，城里的人按潮水记录日子。一涨一落，算作半天。',status:'confirmed'});
+tale.gallery=[sampleArt('钟声尽头','lagoon','卷首画')];
+tale.coverId='lagoon';
+tale.fields.push({label:'第二章 · 无人站台',value:'站牌下压着一封信。\n\n「如果听得见钟声，就沿着它的回音走。不要等最后一班车。」\n\n她翻到背面。那里印着她小时候的住址。',status:'tentative'});
+tale.relations=[{target:'d1',name:'发生于'}];
+tale.moments=[{name:'第一次退潮',when:'暮春 · 黄昏',order:1,note:'钟声唤醒了旧城。'},{name:'捡到车票',when:'当夜',order:2,note:'票面上的日期写着明天。'}];
+demo.ideas=[{name:'迟到一天的回声',note:'如果钟楼里响起的钟声，其实来自明天？',links:['d1','d2'],image:'observatory/planet7.webp'},{name:'折痕',note:'“我把这张票折了七次，就走过了七个冬天。”',links:['d0']},{name:'没有寄出的月光',note:'一间专门收集未寄信件的小屋。',links:[],image:'observatory/planet5.webp'}];
+demo.history=[{at:'2026-10-17T11:00:00Z',note:'那张回程票',changes:['调整人物动机'],diffs:[{name:'艾琳',label:'归途',before:'抵达后她会寄一封家书。',after:'抵达后她会买一张返程票。',reason:'让迟疑通过动作显现，给读者留下想象。'}]}];
+demo.versions=[{id:'edition',name:'潮汐港 · 第一封信',revision:1,createdAt:demo.history[0].at,document:M.document(demo)}];
+const arts=e=>[...(e.gallery||[]),...(e.image?[{id:'primary',name:'参考图',src:e.image,pins:[],phase:'原图'}]:[])];
+const hero=e=>e.gallery?.find(x=>x.id===e.coverId)||(e.image?arts(e).at(-1):e.gallery?.[0]);
+const avatar=e=>arts(e).find(a=>a.id===e.avatarId)||hero(e);
+const crop=a=>'object-position:'+(a?.x??50)+'% '+(a?.y??50)+'%;transform-origin:'+(a?.x??50)+'% '+(a?.y??50)+'%;transform:scale('+(a?.scale||1)+')';
+const picture=(src,alt='',style='')=>'<img loading="lazy" referrerpolicy="no-referrer" alt="'+escape(alt)+'" src="'+escape(src)+'" style="'+style+'">';
+const choose=(title,name,options,value)=>'<label>'+title+'<select name="'+name+'">'+options.map(([k,v])=>'<option value="'+escape(k)+'" '+(k===value?'selected':'')+'>'+escape(v)+'</option>').join('')+'</select></label>';
+const choices=(skip='')=>all().filter(e=>e.id!==skip).map(e=>[e.id,names[e.kind]+' · '+e.name]);
+const getEntity=id=>all().find(e=>e.id===id);
+const attached=ids=>(ids||[]).map(getEntity).filter(Boolean).map(e=>btn('read',escape(e.name),e.id)).join('');
+function edges(){
+ return all().flatMap(e=>[
+   ...(e.relations||[]).map(r=>({...r,from:e.id})),
+   ...e.links.filter(id=>!e.relations?.some(r=>r.target===id)&&!getEntity(id)?.relations?.some(r=>r.target===e.id)).map(target=>({from:e.id,target,name:'关联',plain:true}))
+ ]).filter(r=>getEntity(r.target));
+}
+let graphId='',graphPage=0,ideaTab='',timeTab='fiction',artIndex=0,compare=-1;
+const stamp=(en,label,action='')=>'<div class="chapter-head"><div><small>'+en+'</small><h2>'+label+'</h2></div>'+action+'</div>';
+function graph(out){
+ const root=getEntity(graphId)||all().find(e=>related(e).length)||all()[0];
+ if(!root){out.innerHTML=stamp('CONSTELLATIONS','关联图谱')+'<p>新建两份档案后，就可以在这里记录它们的关系。</p>';return}
+ graphId=root.id;
+ const near=related(root),pages=Math.max(1,Math.ceil(near.length/6));graphPage%=pages;
+ const group=near.slice(graphPage*6,graphPage*6+6);
+ const records=edges().filter(r=>r.from===root.id||r.target===root.id);
+ const point=i=>{const a=2*Math.PI*i/group.length-.33;return [50+41*Math.cos(a),50+40*Math.sin(a)]};
+ const node=(e,[x,y],center)=>btn(center?'read':'recenter','<span>'+picture(hero(e)?.src||'observatory/planet1.webp','',crop(hero(e)))+'</span><b>'+escape(e.name)+'</b>',e.id,'class="vertex '+(center?'core':'')+'" style="left:'+x+'%;top:'+y+'%"');
+ out.innerHTML=stamp('CONSTELLATIONS','关联图谱',editable()&&!root.archived&&all().length>1?btn('relation','＋ 记录关系',root.id):'')+
+ '<div class="web-layout"><div class="network">'+group.map((e,i)=>{
+  const [x,y]=point(i),r=records.filter(r=>r.target===e.id||r.from===e.id).at(-1);
+  const angle=Math.atan2(y-50,x-50)*180/Math.PI;
+  return '<i class="thread '+(!r?.plain&&r.from!==root.id?'inverse':'')+'" style="--angle:'+angle+'deg"></i><em style="left:'+(50+.55*(x-50))+'%;top:'+(50+.55*(y-50))+'%">'+escape(r?.name)+'</em>'+node(e,[x,y]);
+ }).join('')+node(root,[50,50],true)+'</div><div class="ledger">'+choose('聚焦档案','focusEntity',choices(),root.id)+
+ (pages>1?btn('graph-next','下一组 '+(graphPage+1)+' / '+pages):'')+
+ (records.map(r=>'<article><small>'+escape(r.when||'')+'</small><div>'+btn('recenter',escape(getEntity(r.from).name),r.from)+' '+(r.plain?'—':'→')+' '+btn('recenter',escape(getEntity(r.target).name),r.target)+'</div><b>'+escape(r.name)+'</b><p>'+escape(r.note)+'</p>'+(!r.plain&&canEdit(getEntity(r.from))?btn('relation','编辑关系',r.from,'data-link="'+escape(r.id)+'"'):'')+'</article>').join('')||'<p>还没有关联，选择上方其他档案或新增关系。</p>')+'</div></div>';
+ out.querySelector('select').onchange=event=>{graphId=event.target.value;graphPage=0;renderTab()};
+}
+function ideas(out){
+ const notes=currentBook().ideas||[];
+ const query=$('#query').value.trim().toLowerCase();const group=notes.filter(o=>[o.name,o.note].join(' ').toLowerCase().includes(query)).filter(o=>ideaTab==='free'?!o.links.length:ideaTab==='linked'?o.links.length:true);
+ out.innerHTML=stamp('FRAGMENTS','灵感池',editable()?btn('idea','＋ 记下灵感'):'')+
+ '<div class="subnav">'+[['','全部'],['free','未归属'],['linked','已关联']].map(([k,v])=>btn('idea-filter',v,k,'aria-pressed="'+(k===ideaTab)+'"')).join('')+'</div><div class="scraps">'+
+ (group.slice().reverse().map(o=>'<section>'+(o.image?picture(o.image):'')+'<div><small>✧　'+escape(o.when||'灵感手记')+'</small><h3>'+escape(o.name)+'</h3><p>'+escape(o.note)+'</p>'+attached(o.links)+(editable()?btn('idea',icon('pen')+'整理',o.id):'')+'</div></section>').join('')||'<p>这里可以先收下还没有归属的台词、画面和想法。</p>')+'</div>';
+}
+function chronology(out){
+ const events=all().flatMap(e=>(e.moments||[]).map(m=>({...m,owner:e}))).sort((a,b)=>a.order-b.order);
+ const diffs=currentBook().history.flatMap(h=>(h.diffs||[]).map(d=>({...d,at:h.at})));
+ out.innerHTML=stamp('CHRONICLE','时间线',editable()&&all().some(canEdit)?btn('moment','＋ 添加节点'):'')+
+ '<div class="subnav">'+[['fiction','故事历程'],['design','设计演变']].map(([k,v])=>btn('time-tab',v,k,'aria-pressed="'+(timeTab===k)+'"')).join('')+'</div><div class="epochs">'+
+ (timeTab==='fiction'?events.map(m=>'<article><time>'+escape(m.when||m.order)+'</time><h3>'+escape(m.name)+'</h3><p>'+escape(m.note)+'</p>'+btn('read',escape(m.owner.name)+' ↗',m.owner.id)+(canEdit(m.owner)?btn('moment','编辑',m.id,'data-owner="'+escape(m.owner.id)+'"'):'')+'</article>'):
+ diffs.map(d=>'<article><time>'+date(d.at)+'</time><h3>'+escape(d.name)+' · '+escape(d.label)+'</h3><div class="delta"><p>原稿<br>'+escape(d.before||'空白')+'</p><p>现稿<br>'+escape(d.after||'空白')+'</p></div><p>'+escape(d.reason)+'</p></article>')).join('')+
+ (!(timeTab==='fiction'?events:diffs).length?'<p>暂无记录。故事节点由你编排，正文修改会自动留下前后对照。</p>':'')+'</div>';
+}
+function gallery(e){
+ const list=arts(e);
+ if(!list[artIndex])artIndex=Math.max(0,list.findIndex(item=>item.id===hero(e)?.id));
+ const a=list[artIndex],b=list[compare];
+ const artCard=(item,i)=>'<section class="canvas"><div class="drawing">'+btn('enlarge',picture(item.src,item.name),String(i),'class="plate"')+
+ (item.pins||[]).map((p,j)=>btn('pin',String(j+1),String(j),'class="pin" style="left:'+p.x+'%;top:'+p.y+'%" data-art="'+i+'" title="'+escape(p.text)+'"')).join('')+'</div><small>'+escape(item.phase)+'　/　'+escape(item.name)+'</small><p>'+escape(item.note)+'</p></section>';
+ return '<div class="gallery">'+(a?'<div class="canvases '+(b?'pair':'')+'">'+artCard(a,artIndex)+(b?artCard(b,compare):'')+'</div><p class="pinText" role="status"></p>':'')+
+ '<div class="film">'+list.map((item,i)=>btn('pick',picture(item.src,item.name),String(i),'aria-pressed="'+(i===artIndex)+'" title="'+escape(item.name)+'"')).join('')+
+ (list.length>1?btn('compare',b?'结束对照':'并排对照'):'')+(canEdit(e)?btn('art','＋ 加图')+(a?btn('art',e.kind==='world'?'标记地点':'标注与裁切',String(artIndex)):''):'')+'</div></div>';
+}
+async function fileData(file){
+ if(!file?.size)return '';
+ if(file.size>2097152||!/^image\/(png|webp|gif|jpeg)$/.test(file.type))throw Error('每张图片限 2 MB，支持 PNG、JPEG、GIF、WebP');
+ return new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(r.result);r.onerror=()=>reject(Error('图片读取失败'));r.readAsDataURL(file)});
+}
+const upload='<label>选择图片（每张 2 MB 以内）<input name="asset" type="file" accept="image/png,image/jpeg,image/webp,image/gif"></label>';
+
 let page=0,mode='map',filter='',current,noticeTimer;
 function notify(message){
  clearTimeout(noticeTimer);$('#notice').textContent=message;
@@ -50,11 +140,11 @@ function notify(message){
 const isDemo=()=>!project||project===demo;
 const currentBook=()=>project||demo;
 const all=()=>currentBook().entities;
-const related=e=>all().filter(x=>e.links.includes(x.id)||x.links.includes(e.id));
-const cover=e=>escape(e.image||'observatory/planet'+kinds.indexOf(e.kind)+'.webp');
+const related=e=>{const ids=new Set(edges().flatMap(r=>r.from===e.id?[r.target]:r.target===e.id?[r.from]:[]));return all().filter(x=>ids.has(x.id))};
+const cover=e=>escape(hero(e)?.src||'observatory/planet'+kinds.indexOf(e.kind)+'.webp');
 const btn=(a,label,id='',attr='')=>'<button type="button" data-action="'+a+'" data-id="'+escape(id)+'" '+attr+'>'+label+'</button>';
 function change(t,id=''){
- tab=t;entityId=id;filter='';page=0;mode='map';$('#query').value='';render();
+ if(tab!==t)graphId='';tab=t;entityId=id;filter='';page=0;mode='map';$('#query').value='';render();
 }
 function show(d){if(!d.open)d.showModal();d.scrollTop=0}
 function shelf(){
@@ -90,15 +180,20 @@ function globe(e,i,overview){
  const english={world:'Worldbuilding',character:'Characters',story:'Story'};
  const sub=overview?english[kind]:e.tags?.slice(0,2).join(' · ')||M.kinds[kind];
  return `<button class="planet p${i}" data-action="${overview?'enter':'focus'}" data-id="${escape(id)}" style="--i:${i}" title="${escape(name)}">
- <span class="glass"><img src="${cover(e)}" alt="" referrerpolicy="no-referrer"></span>
+ <span class="glass"><img style="${crop(hero(e))}" src="${cover(e)}" alt="" referrerpolicy="no-referrer"></span>
  <span class="caption"><b>${escape(name)}</b><small>${escape(sub)}</small></span></button>`
 }
 function row(e){return btn('read',`<img src="${cover(e)}" alt="" loading="lazy" referrerpolicy="no-referrer"><span>${escape(e.name)}<small>${M.kinds[e.kind]}　${escape(e.tags?.join(' · '))}</small></span>${icon('next')}`,e.id)}
 function renderTab(){
  const out=$('#stage'),p=currentBook(),q=$('#query').value.trim().toLowerCase();
+ const special=(!q||tab==='ideas')&&({related:graph,ideas,chronicle:chronology})[tab];
+ $('#query').placeholder=tab==='ideas'?'搜索灵感与台词…':'搜索人物、故事、设定…';
+ document.body.dataset.view=q?'search':tab;
+ $('#stage').scrollTop=0;
+ if(special){out.className='studio '+tab;$('#detail').innerHTML='';return special(out)}
  const overview=tab==='overview'&&!q;
  if(!q&&['versions','history'].includes(tab)){
-  out.className='records';out.innerHTML='<h2>'+names[tab]+'</h2>';
+  out.className='records';out.innerHTML=stamp(tab==='history'?'REVISION LOG':'EDITIONS',names[tab],tab==='versions'&&editable()?btn('save-version','＋ 保存版本'):'');
   $('#detail').innerHTML='';
   const container=document.createElement('div');out.append(container);
   return timeline(p,container);
@@ -108,7 +203,7 @@ function renderTab(){
  const items=group.filter(e=>!filter||e.tags?.includes(filter));
  const list=q||mode==='list'||['tags','related','archived'].includes(tab);
  if(page*6>=items.length)page=0;
- const featured=overview&&(items.find(e=>e.image)||items.find(e=>e.summary||e.fields.some(f=>f.value)));
+ const featured=overview&&(items.find(e=>hero(e)?.src)||items.find(e=>e.summary||e.fields.some(f=>f.value)));
  const active=items.find(e=>e.id===entityId)||featured||items[page*6]||items[0];
  current=active;
  const title=q?'搜索结果':names[tab];
@@ -121,17 +216,18 @@ function renderTab(){
  out.innerHTML=(overview?'':`<h1>${icon(q?'search':tab)}${title}<small> / ${q?items.length:({story:'Story',world:'Worldbuilding',character:'Characters'})[tab]||items.length}</small></h1>`)+
  (list?`<section class="rows">${items.map(e=>row(e)+(tab==='related'&&!q?'<div class="links">'+(related(e).map(x=>btn('read',escape(x.name),x.id)).join('')||'暂无关联')+'</div>':'')).join('')}</section>`:
  '<div class="cosmos">'+routes()+map.map((e,i)=>globe(e,i,overview)).join('')+'</div>')+
- (!items.length&&!overview?`<div class="empty">${q?'没有找到匹配的内容':tab==='favorites'?'点亮档案上的星标，就能在这里找到它。':'这里还没有'+title}${!q&&isKind(tab)&&editable()?btn('new-item','＋ 新增'+title):''}</div>`:'')+
+ (!items.length&&!overview?`<div class="empty"><i>${icon(q?'search':tab)}</i>${q?'没有找到匹配的内容':tab==='favorites'?'点亮档案上的星标，就能在这里找到它。':tab==='archived'?'在档案详情中选择「归档」，就能把完成的作品收在这里。':tab==='tags'?'新建档案并添加标签，即可在这里分类浏览。':'还没有'+title+'档案'}${!q&&isKind(tab)&&editable()?btn('new-item','＋ 新增'+title):''}</div>`:'')+
  `<div class="dock">${filters}${paging}${toggle}</div>`;
  preview(active,overview);
 }
 function preview(e,overview){
  const box=$('#detail');
  box.scrollTop=0;
+ if(!e&&!overview){box.innerHTML='';return}
  if(!e){box.innerHTML=`<h2>OC 档案馆</h2><p>${escape('从一个人物、一段故事，或一处风景开始。')}</p>`+(editable()?btn('new-item','＋ 新建档案'):'');return}
  const stats=M.stats({entities:[e]});
  const link=(act,k,label)=>btn(act,icon(k)+'<span>'+label+'</span>'+icon('next'),e.id);
- box.innerHTML=`<div class="portrait"><button class="view-cover" data-action="read" aria-label="打开详情" data-id="${escape(e.id)}"><img src="${cover(e)}" alt="" referrerpolicy="no-referrer"></button>${canEdit(e)?btn('star',icon('favorites'),'','aria-label="收藏档案" aria-pressed="'+!!e.favorite+'"'):''}</div>
+ box.innerHTML=`<div class="portrait"><button class="view-cover" data-action="read" aria-label="打开详情" data-id="${escape(e.id)}"><img style="${crop(hero(e))}" src="${cover(e)}" alt="" referrerpolicy="no-referrer"></button>${canEdit(e)?btn('star',icon('favorites'),'','aria-label="收藏档案" aria-pressed="'+!!e.favorite+'"'):''}</div>
  <h2>${escape(e.name)}</h2><div class="chips">${[M.kinds[e.kind],...(e.tags||[])].map(t=>'<span>'+escape(t)+'</span>').join('')}</div>
  <p>${escape(e.summary||e.fields.find(f=>f.value)?.value||'尚未写下概况')}</p>
  <div class="menu">${link('read',e.kind,M.kinds[e.kind]+'概览')+link('entries','story','内容条目 · '+stats.fields)+link('links','related','关联档案 · '+related(e).length)+link('progress','versions','已确定 · '+stats.confirmed+' / '+stats.fields)}</div>
@@ -143,6 +239,16 @@ const canEdit=e=>editable()&&!e.archived;
 const motionOK=()=>!document.body.classList.contains('paused')&&!matchMedia('(prefers-reduced-motion: reduce)').matches;
 function read(e,part='read',push=true){
  if(!e)return;
+ artIndex=-1;compare=-1;reader.classList.remove('immersed');
+ let transitionStar;
+ if(!reader.open&&motionOK()){
+   const star=document.querySelector('.planet.p0 .glass');
+   if(star&&current===e&&tab!=='overview'){
+    const box=star.getBoundingClientRect(),ghost=star.cloneNode(true);
+    ghost.style.cssText='position:fixed;inset:auto;left:'+box.left+'px;top:'+box.top+'px;width:'+box.width+'px;height:'+box.height+'px;animation:none;pointer-events:none;z-index:99';
+    transitionStar=ghost;
+   }
+ }
  const hash='#entry/'+encodeURIComponent(e.id);
  if(push&&location.hash!==hash){
    if(reader.open)history.replaceState({...history.state,scroll:$('.paper').scrollTop},'',location.href);
@@ -153,6 +259,10 @@ function read(e,part='read',push=true){
  chapterFilter='';
  drawReader(e);
  show(reader);
+ if(transitionStar){
+   reader.append(transitionStar);
+   transitionStar.animate([{opacity:.92},{opacity:0,transform:'scale(4)'}],{duration:520,easing:'cubic-bezier(.22,.72,.25,1)'}).finished.finally(()=>transitionStar.remove());
+ }
  reader.querySelector('.paper').scrollTop=0;
  if(motionOK())$('.paper').animate([{opacity:.55,transform:'translateY(10px)'},{opacity:1,transform:'none'}],{duration:360,easing:'ease-out'});
  if(part==='links'||part==='progress'||part==='entries')jump(part,false);
@@ -182,38 +292,54 @@ const labels={character:['Character','人物志'],story:['Story','故事集'],wo
 function drawReader(e){
  const s=M.stats({entities:[e]}),links=related(e),[en,cn]=labels[e.kind];
  reader.dataset.id=e.id;
- const image=e.image?btn('zoom','<img src="'+cover(e)+'" alt="'+escape(e.name)+'参考图" referrerpolicy="no-referrer"><span>查看原图 ↗</span>',e.id,'class="plate"'):'';
+ reader.dataset.kind=e.kind;
+
  const chips=[...(e.archived?['已归档']:[]),...(e.tags||[])].map(t=>'<span>'+escape(t)+'</span>').join('');
  const edit=canEdit(e);
+ const notes=(currentBook().ideas||[]).filter(o=>o.links.includes(e.id));
+ const milestones=(e.moments||[]).slice().sort((a,b)=>a.order-b.order);
+
  reader.innerHTML=`
  <div class="folio">
- <div class="binding">
+ <div class="binding"><i class="book-progress"></i>
  ${btn('leave','‹　返回','', 'class="back"')}
  <span>${icon(e.kind)} ${cn}　/　${en}</span>
- <div>${edit?btn('edit-entity',icon('pen')+'编辑档案',e.id):''}
+ <div>${e.kind==='story'?btn('reading',reader.classList.contains('immersed')?'退出阅读':'沉浸阅读'):''}${edit?btn('edit-entity',icon('pen')+'编辑档案',e.id):''}
  ${editable()?btn(e.archived?'restore':'archive',e.archived?'恢复':'归档',e.id):''}</div>
  </div>
  <aside class="index">
- <div class="medallion"><img alt="" src="${cover(e)}" referrerpolicy="no-referrer"></div>
+ <div class="medallion"><img style="${crop(avatar(e))}" alt="" src="${escape(avatar(e)?.src)||cover(e)}" referrerpolicy="no-referrer"></div>
  <h2 id="reader-title">${escape(e.name)}</h2>
  <div class="chips">${chips}</div>
  <div class="toc"></div>
  </aside>
  <div class="paper" tabindex="0" aria-label="档案正文">
  <section id="intro">
- ${image}
+ ${gallery(e)}
  ${e.summary?'<p class="abstract">'+escape(e.summary)+'</p>':''}
  </section>
  <div id="progress">
- <div class="facets">${[['','全部',s.fields],['confirmed','已确定',s.confirmed],['tentative','讨论中',s.tentative],['open','待补充',s.open]].map(([k,v,n])=>btn('facet',v+' <small>'+n+'</small>',k,'aria-pressed="'+(k===chapterFilter)+'"')).join('')}</div>
- ${edit?btn('add-field','＋ 写条目',e.id):''}
+ <div class="facets">${[['','全部',s.fields],['confirmed','已确定',s.confirmed],['tentative','讨论中',s.tentative],['open','待补充',s.open],...['interpretation','proposal'].filter(k=>e.fields.some(f=>f.status===k)).map(k=>[k,M.statuses[k],e.fields.filter(f=>f.status===k).length])].map(([k,v,n])=>btn('facet',v+' <small>'+n+'</small>',k,'aria-pressed="'+(k===chapterFilter)+'"')).join('')}</div>
+ ${edit?btn('add-field',e.kind==='story'?'＋ 写章节':'＋ 写条目',e.id):''}
  </div>
  <section id="entries"></section>
- <section id="links"><h3>${icon('related')} 关联档案</h3><div class="neighbors">${links.map(row).join('')||(edit?btn('edit-entity','添加关联',e.id):'暂无关联')}</div></section>
+ ${milestones.length?'<section class="milestones"><h3>故事历程</h3>'+milestones.map(m=>'<details><summary>'+escape(m.when)+'　'+escape(m.name)+'</summary><p>'+escape(m.note)+'</p></details>').join('')+'</section>':''}
+ ${notes.length?'<section class="milestones"><h3>关联灵感</h3>'+notes.map(o=>'<details><summary>'+escape(o.name)+'</summary><p>'+escape(o.note)+'</p></details>').join('')+'</section>':''}
+ <section id="links"><h3>${icon('related')} ${e.kind==='story'?'人物与舞台':e.kind==='world'?'居民与传说':'关系与经历'}</h3><div class="neighbors">${links.map(x=>row(x)+edges().filter(r=>!r.plain&&((r.from===e.id&&r.target===x.id)||(r.from===x.id&&r.target===e.id))).map(r=>'<small>'+escape(getEntity(r.from).name)+' → '+escape(getEntity(r.target).name)+' · '+escape(r.name)+' '+escape(r.when)+'</small>').join('')).join('')||(edit?btn('edit-entity','添加关联',e.id):'暂无关联')}</div></section>
  </div></div>`;
  drawChapters(e);
+ const paper=$('.paper');
+ paper.onscroll=()=>{const value=paper.scrollTop/Math.max(1,paper.scrollHeight-paper.clientHeight);
+ $('.book-progress').style.transform='scaleX('+value+')';
+ const top=paper.getBoundingClientRect().top;
+ const active=paper.scrollTop<30?'intro':[...paper.querySelectorAll('article')].filter(el=>el.getBoundingClientRect().top<top+160).at(-1)?.id||'intro';
+ $('.toc [aria-current]')?.removeAttribute('aria-current');
+ $('.toc [data-id="'+active+'"]')?.setAttribute('aria-current','true');
+ };
+ requestAnimationFrame(()=>{if(paper.isConnected)paper.onscroll()});
 }
 function drawChapters(e){
+
  const chapters=e.fields.map((f,i)=>({...f,i})).filter(f=>!chapterFilter||chapterFilter===f.status);
  const blank=f=>!chapterFilter&&!f.value&&!f.source&&!f.evidence&&f.status==='open';
  const filled=chapters.filter(f=>!blank(f)),empty=chapters.filter(blank);
@@ -224,21 +350,21 @@ function drawChapters(e){
  <p>${escape(f.value||'待补充')}</p>
  ${f.source||f.evidence?`<details><summary>讨论来源与依据</summary><blockquote>${escape(f.evidence)}<small>${escape(f.source)}</small></blockquote></details>`:''}</article>`;
  $('#entries').innerHTML=filled.map(entry).join('')+(empty.length?'<details class="blanks"><summary>待补充的空白条目 · '+empty.length+'</summary>'+empty.map(entry).join('')+'</details>':'')+(!chapters.length?'<p class="quiet">'+(chapterFilter?'暂无这类条目':'还没有写下内容。')+'</p>':'');
- $('.toc').innerHTML=btn('jump',icon('story')+'档案概览','intro')+filled.map(f=>btn('jump','<small>'+number(f.i)+'</small><span>'+escape(f.label)+'</span>','chapter'+f.i)).join('')+btn('jump',icon('related')+'关联档案','links');
+ $('.toc').innerHTML=btn('jump',icon(e.kind)+({character:'人物画卷',story:'卷首',world:'地理图鉴'})[e.kind],'intro')+filled.map(f=>btn('jump','<small>'+number(f.i)+'</small><span>'+escape(f.label)+'</span>','chapter'+f.i)).join('')+btn('jump',icon('related')+'关联档案','links');
  reader.querySelectorAll('[data-action=facet]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.id===chapterFilter));
 }
 function redraw(){
  if(!reader.open)return;
  const e=all().find(x=>x.id===reader.dataset.id);
  if(!e)return;
- const pos=$('.paper').scrollTop,indexPos=$('.index').scrollTop;
- drawReader(e);$('.paper').scrollTop=pos;$('.index').scrollTop=indexPos;
+ const pos=$('.paper').scrollTop,indexPos=$('.index').scrollTop,tocPos=$('.toc').scrollTop;
+ drawReader(e);$('.paper').scrollTop=pos;$('.index').scrollTop=indexPos;$('.toc').scrollTop=tocPos;
 }
 
 function timeline(p,out){
 
 if(tab==='history'){out.innerHTML='<p class="help-note">记录最近 500 批修改。AI 确认的设定还会在条目中保留确认依据与来源。</p><div class="timeline">'+p.history.map(h=>`<article><time>${date(h.at)} · ${h.actor==='agent'?'AI 更新':'手动编辑'}</time><h4>${escape(h.note)}</h4><p>${h.changes.map(escape).join('\n')}</p>${h.source?`<p>来源：${escape(h.source)}</p>`:''}</article>`).join('')+'</div>'+(p.history.length?'':'<p class="empty-inline">还没有修改记录，新的设定会从这里留下足迹。</p>');return;}
-out.innerHTML='<p class="help-note">保存某个阶段的完整设定，之后仍能继续设计。导入版本会追加副本，保留现有档案。</p>'+[...p.versions].reverse().map(v=>`<article class="version-row"><div><h4>${escape(v.name)}</h4><p>${date(v.createdAt)} · 基于修订 ${v.revision}</p></div><button data-action="version" data-id="${escape(v.id)}">查看版本 ↗</button></article>`).join('')+(p.versions.length?'':'<p class="empty-inline">还没有保存版本。可以在完成一轮讨论后，保存一个设计阶段。</p>');}
+out.innerHTML='<p class="help-note">保存某个阶段的完整设定，之后仍能继续设计。导入版本会追加副本，保留现有档案。</p>'+[...p.versions].reverse().map(v=>`<article class="version-row"><div class="edition-art">${v.document.entities.filter(e=>hero(e)).slice(0,3).map(e=>picture(hero(e).src)).join('')||icon('versions')}</div><div><h4>${escape(v.name)}</h4><p>${date(v.createdAt)} · ${v.document.entities.length} 份档案 · 修订 ${v.revision}</p></div><button data-action="version" data-id="${escape(v.id)}">查看版本 ↗</button></article>`).join('')+(p.versions.length?'':'<p class="empty-inline">完成一轮讨论后，选择「保存版本」为这段创作留一份底稿。</p>');}
 function field(label,name,value='',type='input',extra=''){return `<label>${label}${type==='textarea'?`<textarea name="${name}" ${extra}>${escape(value)}</textarea>`:`<input name="${name}" value="${escape(value)}" ${extra}>`}</label>`;}
 function openDialog(title,body,save,label='保存'){dialogSave=save;$('#dialog-title').textContent=title;$('#dialog-body').innerHTML=body;$('#dialog-error').textContent='';$('#save-dialog').hidden=!save;$('#save-dialog').textContent=label;$('#cancel-dialog').textContent=save?'取消':'关闭';$('#editor').showModal();}
 function closeDialog(){$('#editor').close();dialogSave=null;$('#dialog-body').replaceChildren();}
@@ -253,13 +379,90 @@ $('#editor-form').addEventListener('submit',async event=>{
 
 function download(data,name,type='application/json'){const url=URL.createObjectURL(new Blob([typeof data==='string'?data:JSON.stringify(data,null,2)],{type})),a=document.createElement('a');a.href=url;a.download=name.replace(/[<>:"/\\|?*]/g,'_');a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
 function exportDoc(p){return {format:'william-oc-archive',version:1,exportedAt:new Date().toISOString(),project:p};}
-function markdown(p){return `# OC 档案馆\n\n`+p.entities.map(e=>`## ${M.kinds[e.kind]} · ${e.name}\n\n${e.summary}\n\n`+e.fields.map(f=>`### ${f.label} · ${M.statuses[f.status]}\n\n${f.value||'待补充'}\n\n${f.evidence?'确认依据：'+f.evidence+'\n\n':''}${f.source?'来源：'+f.source+'\n\n':''}`).join('')).join('\n');}
+function markdown(p){
+ const names=ids=>ids.map(id=>p.entities.find(e=>e.id===id)?.name).filter(Boolean).join('、');
+ const notes=(list,fmt)=>(list||[]).map(fmt).join('\n\n')+'\n\n';
+ return `# OC 档案馆\n\n`+p.entities.map(e=>`## ${M.kinds[e.kind]} · ${e.name}\n\n${e.summary}\n\n`+e.fields.map(f=>`### ${f.label} · ${M.statuses[f.status]}\n\n${f.value||'待补充'}\n\n${f.evidence?'确认依据：'+f.evidence+'\n\n':''}${f.source?'来源：'+f.source+'\n\n':''}`).join('')+
+ notes(e.relations,r=>[r.when,r.name+' → '+names([r.target]),r.note].filter(Boolean).join(' · '))+
+ notes(e.moments,m=>[m.when,m.name,m.note].filter(Boolean).join(' · '))+
+ notes(e.gallery,a=>[a.phase,a.name,a.note,...a.pins.map(pin=>pin.text)].filter(Boolean).join(' · '))).join('\n')+
+ (p.ideas?.length?'## 灵感池\n\n'+notes(p.ideas,o=>[o.name,o.note,names(o.links)].filter(Boolean).join('\n\n')):'');
+}
 function handoff(token){return `请在我们的 OC 讨论中及时更新以下档案。\n\n接口：${location.origin}/api/oc/library\n授权请求头：Authorization: Bearer ${token}\n协议说明：GET ${location.origin}/api/oc/guide\n\n${M.editorial}\n\n开始时先读取协议说明。每轮先GET读取现有档案和revision，按协议PATCH写入（expectedRevision、requestId、source、operations）。字段与档案使用GET返回的id。用户明确确认才标记confirmed，附evidence确认原话和source对话链接或名称+日期；未定方案用tentative，未知保持open。不虚构、不擅自归档。409时重新读取核对。保存后报告实际成功结果，不把口头答应当成保存。\n\n本机服务需要保持运行。地址只适用于同一台电脑上能发HTTP请求的AI工具；普通ChatGPT网页对话不能仅凭这段文字连接本机。密钥可读写整个档案馆，请勿公开或放入代码仓库。`;
 }
 async function connect(){openDialog('让讨论与档案接上',`<p class="api-warning">本机试用：适用于这台电脑上的 Codex 会话。仅发送网页链接不能授予编辑能力。ChatGPT 网页／手机接入需要另行部署线上服务并连接编辑工具。</p><p class="help-note">密钥可读取和编辑整个档案馆。生成后仅显示一次；再次生成会让旧密钥失效。接入说明包含密钥，请只交给你信任的会话。</p><div class="row-actions"><button type="button" id="generate-key">生成接入说明</button><button type="button" id="revoke-key">撤销现有 AI 授权</button></div><div id="handoff"></div><details><summary>LLM 编排规范</summary><p>${escape(M.editorial)}</p></details><details><summary>接口如何更新档案？</summary><p class="help-note">GET 读取；PATCH 提交一批修改。保存采用版本检查，冲突返回 409。AI 标记已确定的条目必须有确认依据与讨论来源。</p><pre>${escape(`GET ${location.origin}/api/oc/guide\nGET ${location.origin}/api/oc/library\nPATCH 同一地址\nAuthorization: Bearer <档案馆密钥>\nContent-Type: application/json\n\n${JSON.stringify({expectedRevision:project.revision,requestId:'每批唯一的请求标识',source:'对话名称 / 日期',operations:[{op:'entity.add',kind:'character',name:'用户指定的角色名'}]},null,2)}`)}</pre></details>`,null);$('#generate-key').addEventListener('click',async()=>{const b=$('#generate-key');b.disabled=true;try{const {token}=await api('/key','POST',{});const text=handoff(token);$('#handoff').innerHTML='<p class="help-note">说明已生成。复制后即可交给本机的其他 Codex 会话。</p><pre id="handoff-text"></pre><button type="button" id="copy-handoff">复制接入说明</button>';$('#handoff-text').textContent=text;$('#copy-handoff').addEventListener('click',async()=>{try{await navigator.clipboard.writeText(text);$('#copy-handoff').textContent='已复制';}catch{$('#copy-handoff').textContent='请选中上面的文字复制';}});b.textContent='重新生成（旧密钥将失效）';}catch(e){$('#dialog-error').textContent=e.message;}finally{b.disabled=false;}});$('#revoke-key').addEventListener('click',async()=>{try{await api('/key','DELETE');$('#handoff').innerHTML='<p class="help-note">档案馆的 AI 授权已撤销。</p>';}catch(e){$('#dialog-error').textContent=e.message;}});}
 async function action(name,node){
  const id=node.dataset.id,e=all().find(x=>x.id===(node.dataset.entity||id));
+
  switch(name){
+case 'recenter':graphId=id;graphPage=0;return renderTab();
+case 'graph-next':graphPage++;return renderTab();
+case 'idea-filter':ideaTab=id;return renderTab();
+case 'time-tab':timeTab=id;return renderTab();
+case 'idea':{
+ const o=currentBook().ideas?.find(x=>x.id===id);
+ return openDialog(o?'整理灵感':'记下灵感',field('题名','name',o?.name,'input','required')+field('片段或台词','note',o?.note,'textarea')+upload+'<details class="checkboxes"><summary>关联档案</summary>'+choices().map(([key,v])=>'<label><input type="checkbox" name="links" value="'+escape(key)+'" '+(o?.links.includes(key)?'checked':'')+'>'+escape(v)+'</label>').join('')+'</details>',async f=>{
+ await update([{op:'idea.save',id:o?.id,name:f.get('name'),note:f.get('note'),image:await fileData(f.get('asset'))||o?.image||'',links:f.getAll('links')}]);
+ ideaTab='';renderTab();
+ });
+}
+case 'relation':{
+ const r=e.relations?.find(x=>x.id===node.dataset.link);
+ return openDialog((r?'编辑关系 · ':'记录关系 · ')+e.name+' →',choose('指向','target',choices(id),r?.target)+field('关系或情感','name',r?.name,'input','required placeholder="例如：隐瞒身世、师徒、寄信给"')+field('发生阶段','when',r?.when)+field('转变与缘由','note',r?.note,'textarea'),f=>update([{op:'relation.save',entityId:id,id:r?.id,...Object.fromEntries(f)}]));
+}
+case 'moment':{
+ const owner=getEntity(node.dataset.owner),m=owner?.moments?.find(x=>x.id===id);
+ return openDialog('时间线节点',(owner?'<p>'+escape(owner.name)+'</p>':choose('所属档案','entityId',all().filter(canEdit).map(x=>[x.id,x.name])))+field('事件','name',m?.name,'input','required')+field('时间或年代','when',m?.when)+field('排序值，按从小到大排列','order',m?.order??0,'input','type="number" step="any" required')+field('经过','note',m?.note,'textarea'),f=>update([{op:'moment.save',...Object.fromEntries(f),entityId:owner?.id||f.get('entityId'),id:m?.id,order:Number(f.get('order'))}]));
+}
+case 'pick':case 'compare':{
+ const owner=getEntity(reader.dataset.id),list=arts(owner);
+ if(name==='compare')compare=compare<0?(artIndex+1)%list.length:-1;
+ else if(compare>=0&&Number(id)!==artIndex)compare=Number(id);
+ else artIndex=Number(id);
+ $('.gallery').outerHTML=gallery(owner);$('.paper').onscroll();return;
+}
+case 'pin':{
+ const pin=arts(getEntity(reader.dataset.id))[Number(node.dataset.art)].pins[Number(id)];
+ $('.pinText').textContent=(Number(id)+1)+'　'+pin.text;return;
+}
+case 'enlarge':{
+ const src=arts(getEntity(reader.dataset.id))[Number(id)].src;
+ const d=$('#image-view');
+ d.innerHTML=btn('dismiss','×','','aria-label="关闭大图"')+btn('magnify',picture(src),'','aria-label="切换放大"');
+ d.classList.remove('full');show(d);return;
+}
+case 'art':{
+ const owner=getEntity(reader.dataset.id),a=id===''?null:arts(owner)[Number(id)],pins=structuredClone(a?.pins||[]);
+ const old=a?.id==='primary';
+ const range=(label,key,min,max,value)=>'<label>'+label+'<input name="'+key+'" type="range" min="'+min+'" max="'+max+'" step=".1" value="'+value+'"></label>';
+ const controls=a?'<div class="pinboard">'+picture(a.src)+'</div><p class="help-note">点图定位，填写说明。圆形预览用于星球和头像。</p><div id="markers"></div><div class="cutter"><div>'+picture(a.src)+'</div><section>'+range('横向','x',0,100,a.x??50)+range('纵向','y',0,100,a.y??50)+range('缩放','scale',1,4,a.scale??1)+'</section></div>':upload.replace('type="file"','type="file" required');
+ openDialog(a?'画稿与标注':'添加画稿',controls+field('标题','name',a?.name,'input','required')+field('类别或版本','phase',a?.phase,'input','placeholder="立绘、表情、服装、旧版、废案…"')+field('记述','note',a?.note,'textarea')+'<label><span><input type="checkbox" name="cover" '+(!arts(owner).length||(a&&a.id===hero(owner)?.id)?'checked':'')+'> 设为星球封面</span></label><label><span><input type="checkbox" name="avatar" '+(a&&avatar(owner)?.id===a.id?'checked':'')+'> 设为详情头像</span></label>',async f=>{
+ const op={op:'art.save',entityId:owner.id,id:old?undefined:a?.id,name:f.get('name'),src:a?.src||await fileData(f.get('asset')),note:f.get('note'),phase:f.get('phase'),cover:!!f.get('cover'),avatar:!!f.get('avatar'),pins};
+ if(a)for(const k of ['x','y','scale'])op[k]=Number(f.get(k));
+ artIndex=!a||old?(owner.gallery||[]).length:Number(id);compare=-1;
+ await update([op,...(old?[{op:'entity.update',entityId:owner.id,image:''}]:[])]);
+ });
+ if(a){
+ const board=$('.pinboard');
+ const sync=()=>{const f=new FormData($('#editor-form'));$('.cutter img').style.cssText=crop({x:f.get('x'),y:f.get('y'),scale:f.get('scale')})};
+ sync();$('.cutter').oninput=sync;
+ function markers(){
+ board.querySelectorAll('i').forEach(i=>i.remove());
+ $('#markers').replaceChildren();
+ pins.forEach((p,i)=>{
+ const dot=document.createElement('i');dot.className='pin';dot.textContent=i+1;dot.style.cssText='left:'+p.x+'%;top:'+p.y+'%';board.append(dot);
+ const line=document.createElement('div');
+ line.innerHTML='<label>标注 '+(i+1)+'<input required maxlength="800" value="'+escape(p.text)+'"></label><button type="button" aria-label="移除标注">×</button>';
+ line.querySelector('input').oninput=ev=>p.text=ev.target.value;
+ line.querySelector('button').onclick=()=>{pins.splice(i,1);markers()};
+ $('#markers').append(line);
+ });
+ }
+ markers();board.onclick=ev=>{const rect=board.getBoundingClientRect();pins.push({x:(ev.clientX-rect.left)*100/rect.width,y:(ev.clientY-rect.top)*100/rect.height,text:''});markers();$('#markers div:last-child input').focus()};
+ }
+ return;
+}
+case 'reading':reader.classList.toggle('immersed');$('.paper').onscroll();node.textContent=reader.classList.contains('immersed')?'退出阅读':'沉浸阅读';return;
  case 'library':return shelf();
  case 'dismiss':return node.closest('dialog').close();
  case 'demo':location.href=location.pathname+(isDemo()?'':'?demo=1');return;
@@ -301,6 +504,7 @@ async function action(name,node){
  case 'read':case 'links':case 'progress':case 'entries':return read(e,name);
  case 'star':return update([{op:'entity.update',entityId:current.id,favorite:!current.favorite}]);
  case 'new-item':
+   if(tab==='ideas')return action('idea',node);
    if(!editable())return;
    return openDialog('新建档案','<label>类别<select name="kind">'+kinds.map(k=>'<option value="'+k+'" '+(tab===k?'selected':'')+'>'+names[k]+'</option>').join('')+'</select></label>'+field('名称','name','','input','required maxlength="160"'),async f=>{
      const kind=f.get('kind');await update([{op:'entity.add',kind,name:f.get('name')}]);change(kind,project.entities.at(-1).id);read(current,'read');
@@ -314,7 +518,7 @@ case 'add-field':case 'field':{
  field('正文','value',f?.value,'textarea','maxlength="12000"')+
  '<label>确定程度<select name="status">'+Object.entries(M.statuses).map(([k,v])=>'<option value="'+k+'" '+((f?.status||'tentative')===k?'selected':'')+'>'+v+'</option>').join('')+'</select></label>'+
  field('显示顺序','position',f?e.fields.indexOf(f)+1:e.fields.length+1,'input','type="number" min="1" required max="'+(e.fields.length+(f?0:1))+'"')+
- field('确认依据','evidence',f?.evidence,'textarea','maxlength="3000"')+field('讨论来源','source',f?.source),
+ field('修改缘由（用于设计演变）','reason')+field('确认依据','evidence',f?.evidence,'textarea','maxlength="3000"')+field('讨论来源','source',f?.source),
  async data=>{
    const position=Number(data.get('position'))-1;
    await update([{op:f?'field.set':'field.add',entityId:e.id,fieldId:f?.id,...Object.fromEntries(data),position}]);
@@ -328,7 +532,7 @@ case 'save-version':return openDialog('保存这一阶段的设计',field('版�
 case 'archive':case 'restore':return update([{op:name,entityId:e.id}]);
 
 case 'export':download(exportDoc(project),"OC档案馆"+'-档案备份.json');return;case 'markdown':download(markdown(project),"OC档案馆"+'-设定阅读版.md','text/markdown;charset=utf-8');return;case 'connect':return connect();
-case 'version':{const v=project.versions.find(v=>v.id===id);openDialog(v.name,`<p class="help-note">${date(v.createdAt)} · 保存版本，只读</p><div class="snapshot-content">${v.document.entities.map(e=>`<section><h3>${escape(e.name)}</h3><p>${escape(e.summary)}</p>${e.fields.map(f=>`<h4>${escape(f.label)} ${status(f)}</h4><p>${escape(f.value||'待补充')}</p>`).join('')}</section>`).join('')}</div><div class="row-actions"><button type="button" id="export-version">导出此版本</button><button type="button" id="copy-version">追加为副本</button></div>`,null);$('#export-version').addEventListener('click',()=>download(exportDoc(v.document),project.title+'-'+v.name+'.json'));$('#copy-version').addEventListener('click',async()=>{try{await importCopy(exportDoc(v.document));closeDialog();}catch(e){$('#dialog-error').textContent=e.message;}});return;}
+case 'version':{const v=currentBook().versions.find(v=>v.id===id);openDialog(v.name,`<p class="help-note">${date(v.createdAt)} · 保存版本，只读</p><div class="snapshot-content">${v.document.entities.map(e=>`<section><h3>${escape(e.name)}</h3><div class="version-gallery">${arts(e).map(a=>picture(a.src,a.name)).join('')}</div><p>${escape(e.summary)}</p>${e.fields.map(f=>`<h4>${escape(f.label)} ${status(f)}</h4><p>${escape(f.value||'待补充')}</p>`).join('')}</section>`).join('')}</div>${editable()?'<div class="row-actions"><button type="button" id="export-version">导出此版本</button><button type="button" id="copy-version">追加为副本</button></div>':''}`,null);if(!editable())return;$('#export-version').addEventListener('click',()=>download(exportDoc(v.document),project.title+'-'+v.name+'.json'));$('#copy-version').addEventListener('click',async()=>{try{await importCopy(exportDoc(v.document));closeDialog();}catch(e){$('#dialog-error').textContent=e.message;}});return;}
 }}
 document.addEventListener('click',event=>{
  const node=event.target.closest('[data-action],[data-tab]');if(!node||busy)return;
@@ -379,6 +583,15 @@ const dust=$('#dust');
    dust.append(mote);
  }
  const timer=setInterval(poll,5000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)poll();});addEventListener('pagehide',()=>{clearInterval(timer);stopped=true;});addEventListener('pageshow',e=>{if(e.persisted)location.reload();});
+let skyFrame;
+document.addEventListener('pointermove',ev=>{
+ if(ev.pointerType!=='mouse'||skyFrame||document.hidden||document.querySelector('dialog[open]')||!motionOK())return;
+ skyFrame=requestAnimationFrame(()=>{skyFrame=0;
+ document.body.style.setProperty('--mx',(ev.clientX/innerWidth-.5)*24+'px');
+ document.body.style.setProperty('--my',(ev.clientY/innerHeight-.5)*18+'px')});
+});
+addEventListener('pagehide',()=>cancelAnimationFrame(skyFrame));
+
 async function start(){
  const url=new URL(location.href);
  url.searchParams.delete('project');history.replaceState(history.state,'',url);

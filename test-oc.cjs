@@ -50,6 +50,36 @@ assert.equal((await call('library',{headers:{'X-William-Local':'1'}})).data.proj
 store.update(p.id,patch([{op:'field.add',entityId:now.entities[1].id,label:'身份'}]),'user');
 const live=store.get(p.id),character=live.entities[1],op={op:'field.set',entityId:character.id,fieldId:character.fields[0].id,value:'女性',status:'confirmed',evidence:'确定她是女性',source:'HTTP模拟讨论'};
 const response=await call('library',{method:'PATCH',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},body:JSON.stringify({expectedRevision:live.revision,requestId:'http-agent',operations:[op],source:'HTTP模拟讨论'})});assert.equal(response.status,200);assert.equal(response.data.project.history[0].actor,'agent');assert.equal(response.data.project.entities[1].fields[0].value,'女性');
+assert.equal((await call('guide')).data.version,4);
+const entityId=character.id;
+const ops=[
+ {...op,value:'她是一名女性领航员',reason:'补充职业',evidence:'她是领航员'},
+ {op:'field.add',entityId,label:'那盏灯',value:'也许意味着等待',status:'interpretation'},
+ {op:'field.add',entityId,label:'雾中的船',value:'让船晚些到岸',status:'proposal'},
+ {op:'relation.save',entityId,target:e.id,name:'故乡'},
+ {op:'moment.save',entityId,order:2,when:'春天',name:'离港'},
+ {op:'art.save',entityId,name:'船',src:'https://example.com/boat.png',avatar:true,cover:true,pins:[{x:22,y:33,text:'风帆'}]},
+ {op:'idea.save',name:'候鸟',links:[entityId]}
+];
+const submit=operations=>call('library',{method:'PATCH',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},body:JSON.stringify(patch(operations,{requestId:'editor-test',source:'讨论'}))});
+assert.equal((await submit([...ops,{...ops[5],pins:[{x:110,text:'无效'}]}])).status,400);
+assert.deepEqual(store.get(),response.data.project);
+const saved=await submit(ops);
+assert.equal(saved.status,200);
+const updated=saved.data.project;
+assert.deepEqual(createStore(directory).get(),updated);
+assert.equal(updated.history[0].diffs[0].before,'女性');
+assert.equal(updated.history[0].diffs[0].reason,'补充职业');
+const copy=createStore(path.join(directory,'copy')).import(store.export());
+const person=copy.entities[1];
+assert.notEqual(person.id,entityId);
+assert.equal(person.relations[0].target,copy.entities[0].id);
+assert.equal(copy.ideas[0].links[0],person.id);
+assert.equal(person.moments[0].order,2);
+assert.equal(person.gallery[0].pins[0].text,'风帆');
+assert.equal(person.gallery[0].id,person.coverId);
+assert.equal(person.avatarId,person.coverId);
+assert.deepEqual(person.fields.slice(-2).map(f=>f.status),['interpretation','proposal']);
 const legacyDir=path.join(directory,'v1');
 fs.mkdirSync(legacyDir);
 const library=store.get(), keys=[{projectId:library.id,hash:require('crypto').createHash('sha256').update(key).digest('hex')}];

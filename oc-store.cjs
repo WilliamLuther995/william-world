@@ -3,7 +3,9 @@ const digest=value=>crypto.createHash('sha256').update(value).digest('hex');
 
 function appendEntities(target,source){
   const ids=new Map(source.entities.map(e=>[e.id,crypto.randomUUID()]));
+  for(const idea of source.ideas||[])(target.ideas??=[]).push({...idea,id:crypto.randomUUID(),links:idea.links.map(x=>ids.get(x)).filter(Boolean)});
   for(const e of source.entities){
+    if(e.relations)e.relations=e.relations.filter(r=>ids.has(r.target)).map(r=>({...r,target:ids.get(r.target)}));
     target.entities.push({...e,id:ids.get(e.id),links:e.links.map(id=>ids.get(id)).filter(Boolean),
       archived:!!e.archived||source.stage==='archived'});
   }
