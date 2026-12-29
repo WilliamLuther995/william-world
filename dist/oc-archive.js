@@ -118,12 +118,45 @@ function chronology(out){
 function gallery(e){
  const list=arts(e);
  if(!list[artIndex])artIndex=Math.max(0,list.findIndex(item=>item.id===hero(e)?.id));
- const a=list[artIndex],b=list[compare];
- const artCard=(item,i)=>'<section class="canvas"><div class="drawing">'+btn('enlarge',picture(item.src,item.name),String(i),'class="plate"')+
- (item.pins||[]).map((p,j)=>btn('pin',String(j+1),String(j),'class="pin" style="left:'+p.x+'%;top:'+p.y+'%" data-art="'+i+'" title="'+escape(p.text)+'"')).join('')+'</div><small>'+escape(item.phase)+'　/　'+escape(item.name)+'</small><p>'+escape(item.note)+'</p></section>';
- return '<div class="gallery">'+(a?'<div class="canvases '+(b?'pair':'')+'">'+artCard(a,artIndex)+(b?artCard(b,compare):'')+'</div><p class="pinText" role="status"></p>':'')+
- '<div class="film">'+list.map((item,i)=>btn('pick',picture(item.src,item.name),String(i),'aria-pressed="'+(i===artIndex)+'" title="'+escape(item.name)+'"')).join('')+
- (list.length>1?btn('compare',b?'结束对照':'并排对照'):'')+(canEdit(e)?btn('art','＋ 加图')+(a?btn('art',e.kind==='world'?'标记地点':'标注与裁切',String(artIndex)):''):'')+'</div></div>';
+ const a=list[artIndex],b=list[compare],selected=b?compare:artIndex;
+ const controls=list.length>1;
+ const card=(item,i)=>`<section class="canvas"><div class="drawing">
+ ${btn('enlarge',picture(item.src,item.name),String(i),'class="plate" aria-label="放大 '+escape(item.name)+'"')}
+ ${(item.pins||[]).map((p,j)=>btn('pin',String(j+1),String(j),'class="pin" style="left:'+p.x+'%;top:'+p.y+'%" data-art="'+i+'" title="'+escape(p.text)+'" aria-label="'+escape(p.text)+'"')).join('')}
+ </div></section>`;
+ const label=item=>escape([item.phase,item.name].filter(Boolean).join('　/　'));
+ const step=n=>btn('step-art',n<0?'←':'→',String(n),'aria-label="'+(n<0?'上一幅':'下一幅')+'"');
+ return `<div class="gallery ${b?'comparing':''} ${!a?'vacant':b||a.pins?.length?'fit':''}" aria-label="画稿">
+ ${a?'<div class="canvases">'+card(a,artIndex)+(b?card(b,compare):'')+'</div>':''}
+ <div class="art-tools">
+ <p class="pinText" role="status"></p>
+ ${a?'<div class="legend" aria-live="polite">'+label(a)+(b?'　·　'+label(b):'')+'</div>':''}
+ ${(b?.note||a?.note)?'<p class="art-note">'+escape([a?.note,b?.note].filter(Boolean).join('\n'))+'</p>':''}
+ <div class="film">
+ ${controls?`<div class="pages">${step(-1)}<span>${String(selected+1).padStart(2,'0')}　/　${String(list.length).padStart(2,'0')}</span>${step(1)}</div>`:''}
+ ${controls?btn('compare',b?'结束对照':'并排对照'):''}
+ ${canEdit(e)&&!b?(a?btn('art',e.kind==='world'?'标记地点':'标注与裁切',String(artIndex)):'')+btn('art','＋ 加图'):''}
+ </div>
+ ${controls?`<div class="thumbs">${list.map((item,i)=>btn('pick',picture(item.src,item.name),String(i),'aria-pressed="'+(i===selected)+'" title="'+escape(item.name)+'"'+(b&&i===artIndex?' disabled':''))).join('')}</div>`:''}
+ </div></div>`;
+}
+// Only unmarked portraits can bleed off the page. Pins stay on the original image.
+function arrangeArt(){
+ const area=reader.querySelector('.gallery');
+ const image=area.querySelector('.plate img');
+ if(!image||area.classList.contains('comparing'))return;
+ const fit=()=>{
+   if(!area.isConnected)return;
+   if(image.naturalWidth>=image.naturalHeight){
+     area.classList.add('fit');
+     if(reader.dataset.kind==='story'&&!area.querySelector('.pin'))area.classList.add('landscape');
+   }
+   if(area.classList.contains('fit')){
+     const backdrop=image.cloneNode();
+     backdrop.className='haze';backdrop.alt='';area.prepend(backdrop);
+   }
+ };
+ if(image.complete&&image.naturalWidth)fit();else image.addEventListener('load',fit,{once:true});
 }
 async function fileData(file){
  if(!file?.size)return '';
@@ -227,19 +260,27 @@ function preview(e,overview){
  if(!e){box.innerHTML=`<h2>OC 档案馆</h2><p>${escape('从一个人物、一段故事，或一处风景开始。')}</p>`+(editable()?btn('new-item','＋ 新建档案'):'');return}
  const stats=M.stats({entities:[e]});
  const link=(act,k,label)=>btn(act,icon(k)+'<span>'+label+'</span>'+icon('next'),e.id);
- box.innerHTML=`<div class="portrait"><button class="view-cover" data-action="read" aria-label="打开详情" data-id="${escape(e.id)}"><img style="${crop(hero(e))}" src="${cover(e)}" alt="" referrerpolicy="no-referrer"></button>${canEdit(e)?btn('star',icon('favorites'),'','aria-label="收藏档案" aria-pressed="'+!!e.favorite+'"'):''}</div>
+ box.innerHTML=`<div class="portrait"><button class="view-cover" data-action="read" aria-label="打开详情" data-id="${escape(e.id)}"><img style="${crop(avatar(e))}" src="${escape(avatar(e)?.src)||cover(e)}" alt="" referrerpolicy="no-referrer"></button>${canEdit(e)?btn('star',icon('favorites'),'','aria-label="收藏档案" aria-pressed="'+!!e.favorite+'"'):''}</div>
  <h2>${escape(e.name)}</h2><div class="chips">${[M.kinds[e.kind],...(e.tags||[])].map(t=>'<span>'+escape(t)+'</span>').join('')}</div>
  <p>${escape(e.summary||e.fields.find(f=>f.value)?.value||'尚未写下概况')}</p>
  <div class="menu">${link('read',e.kind,M.kinds[e.kind]+'概览')+link('entries','story','内容条目 · '+stats.fields)+link('links','related','关联档案 · '+related(e).length)+link('progress','versions','已确定 · '+stats.confirmed+' / '+stats.fields)}</div>
  `;
 }
 const reader=$('#reader');
+const narrowReader=matchMedia('(max-width:900px)');
+function placeGallery(){
+ const gallery=reader.querySelector('.gallery');
+ if(!gallery)return;
+ if(narrowReader.matches) $('.paper').prepend(gallery);
+ else $('.paper').before(gallery);
+}
+narrowReader.addEventListener('change',placeGallery);
 let chapterFilter='', readerOrigin=null;
 const canEdit=e=>editable()&&!e.archived;
 const motionOK=()=>!document.body.classList.contains('paused')&&!matchMedia('(prefers-reduced-motion: reduce)').matches;
 function read(e,part='read',push=true){
  if(!e)return;
- artIndex=-1;compare=-1;reader.classList.remove('immersed');
+ artIndex=-1;compare=-1;reader.classList.remove('immersed');reader.scrollTop=0;
  let transitionStar;
  if(!reader.open&&motionOK()){
    const star=document.querySelector('.planet.p0 .glass');
@@ -272,7 +313,8 @@ function jump(id,animate=true){
  const dest=reader.querySelector('#'+id);
  if(!dest)return;
  const paper=$('.paper');
- const top=id==='intro'?0:paper.scrollTop+dest.getBoundingClientRect().top-paper.getBoundingClientRect().top-20;
+ const offset=id==='progress'?0:$('.index').offsetHeight;
+ const top=id==='intro'?0:paper.scrollTop+dest.getBoundingClientRect().top-paper.getBoundingClientRect().top-offset-12;
  paper.scrollTo({top,behavior:animate&&motionOK()?'smooth':'instant'});
 }
 function leave(){
@@ -286,7 +328,12 @@ function routeReader(){
  if(e){read(e,'read',false);$('.paper').scrollTop=history.state?.scroll||0;return;}
  reader.close();reader.replaceChildren();readerOrigin?.focus({preventScroll:true});
 }
-reader.addEventListener('cancel',event=>{event.preventDefault();leave()});
+reader.addEventListener('cancel',event=>{
+ event.preventDefault();
+ if(compare>=0)return $('.gallery [data-action=compare]').click();
+ if(reader.classList.contains('immersed'))return $('.binding [data-action=reading]').click();
+ leave();
+});
 window.addEventListener('popstate',routeReader);
 const labels={character:['Character','人物志'],story:['Story','故事集'],world:['Worldbuilding','世界志']};
 function drawReader(e){
@@ -302,42 +349,70 @@ function drawReader(e){
  reader.innerHTML=`
  <div class="folio">
  <div class="binding"><i class="book-progress"></i>
- ${btn('leave','‹　返回','', 'class="back"')}
- <span>${icon(e.kind)} ${cn}　/　${en}</span>
+ ${btn('leave','←　返回','', 'class="back"')}
+ <span class="folio-kind">OC 档案馆　 /　 ${en}</span>
  <div>${e.kind==='story'?btn('reading',reader.classList.contains('immersed')?'退出阅读':'沉浸阅读'):''}${edit?btn('edit-entity',icon('pen')+'编辑档案',e.id):''}
  ${editable()?btn(e.archived?'restore':'archive',e.archived?'恢复':'归档',e.id):''}</div>
  </div>
- <aside class="index">
- <div class="medallion"><img style="${crop(avatar(e))}" alt="" src="${escape(avatar(e)?.src)||cover(e)}" referrerpolicy="no-referrer"></div>
- <h2 id="reader-title">${escape(e.name)}</h2>
- <div class="chips">${chips}</div>
- <div class="toc"></div>
- </aside>
+ ${gallery(e)}
  <div class="paper" tabindex="0" aria-label="档案正文">
  <section id="intro">
- ${gallery(e)}
- ${e.summary?'<p class="abstract">'+escape(e.summary)+'</p>':''}
+ <div class="chips"><span>${cn}</span>${chips}</div>
+ <h2 id="reader-title" class="${e.name.length>8?'long':e.name.length>3?'medium':''}">${escape(e.name)}</h2>
+ ${e.summary?'<p class="abstract'+(e.summary.length<60?' short':'')+'">'+escape(e.summary)+'</p>':''}
  </section>
- <div id="progress">
- <div class="facets">${[['','全部',s.fields],['confirmed','已确定',s.confirmed],['tentative','讨论中',s.tentative],['open','待补充',s.open],...['interpretation','proposal'].filter(k=>e.fields.some(f=>f.status===k)).map(k=>[k,M.statuses[k],e.fields.filter(f=>f.status===k).length])].map(([k,v,n])=>btn('facet',v+' <small>'+n+'</small>',k,'aria-pressed="'+(k===chapterFilter)+'"')).join('')}</div>
+ <div class="index" id="progress">
+ <div class="contents">
+ ${btn('scroll-toc','‹','-1','hidden aria-label="前面的条目"')}
+ <nav class="toc" aria-label="档案目录"></nav>
+ ${btn('scroll-toc','›','1','hidden aria-label="后面的条目"')}
+ </div>
+ <div class="facets">
+ ${choose('','state',[['','全部 · '+s.fields],...Object.entries(M.statuses).map(([k,v])=>[k,v+' · '+e.fields.filter(f=>f.status===k).length])],chapterFilter)}
  ${edit?btn('add-field',e.kind==='story'?'＋ 写章节':'＋ 写条目',e.id):''}
+ </div>
  </div>
  <section id="entries"></section>
  ${milestones.length?'<section class="milestones"><h3>故事历程</h3>'+milestones.map(m=>'<details><summary>'+escape(m.when)+'　'+escape(m.name)+'</summary><p>'+escape(m.note)+'</p></details>').join('')+'</section>':''}
  ${notes.length?'<section class="milestones"><h3>关联灵感</h3>'+notes.map(o=>'<details><summary>'+escape(o.name)+'</summary><p>'+escape(o.note)+'</p></details>').join('')+'</section>':''}
  <section id="links"><h3>${icon('related')} ${e.kind==='story'?'人物与舞台':e.kind==='world'?'居民与传说':'关系与经历'}</h3><div class="neighbors">${links.map(x=>row(x)+edges().filter(r=>!r.plain&&((r.from===e.id&&r.target===x.id)||(r.from===x.id&&r.target===e.id))).map(r=>'<small>'+escape(getEntity(r.from).name)+' → '+escape(getEntity(r.target).name)+' · '+escape(r.name)+' '+escape(r.when)+'</small>').join('')).join('')||(edit?btn('edit-entity','添加关联',e.id):'暂无关联')}</div></section>
  </div></div>`;
+ placeGallery();
+ arrangeArt();
  drawChapters(e);
+ const select=$('.facets select');
+ select.setAttribute('aria-label','按确定程度筛选');
+ select.onchange=()=>{chapterFilter=select.value;drawChapters(e);jump('progress')};
  const paper=$('.paper');
- paper.onscroll=()=>{const value=paper.scrollTop/Math.max(1,paper.scrollHeight-paper.clientHeight);
+ paper.onscroll=()=>{
+ if(!paper.isConnected||!reader.open||reader.querySelector('.comparing'))return;
+ const value=paper.scrollTop/Math.max(1,paper.scrollHeight-paper.clientHeight);
  $('.book-progress').style.transform='scaleX('+value+')';
- const top=paper.getBoundingClientRect().top;
- const active=paper.scrollTop<30?'intro':[...paper.querySelectorAll('article')].filter(el=>el.getBoundingClientRect().top<top+160).at(-1)?.id||'intro';
- $('.toc [aria-current]')?.removeAttribute('aria-current');
- $('.toc [data-id="'+active+'"]')?.setAttribute('aria-current','true');
+ const line=paper.getBoundingClientRect().top+$('.index').offsetHeight+48;
+ const toc=$('.toc');
+ const buttons=[...toc.children];
+ const active=buttons.findLast(b=>$('#'+b.dataset.id).getBoundingClientRect().top<=line)||buttons[0];
+ if(!active.hasAttribute('aria-current')){
+   toc.querySelector('[aria-current]')?.removeAttribute('aria-current');
+   active.setAttribute('aria-current','true');
+   if(active.offsetLeft<toc.scrollLeft||active.offsetLeft+active.offsetWidth>toc.scrollLeft+toc.clientWidth){
+     toc.scrollLeft=active.offsetLeft-6;
+   }
+ }
+ $('.index').classList.toggle('stuck',$('#intro').getBoundingClientRect().bottom<=paper.getBoundingClientRect().top+1);
  };
- requestAnimationFrame(()=>{if(paper.isConnected)paper.onscroll()});
+ requestAnimationFrame(()=>{if(paper.isConnected){syncContents();paper.onscroll()}});
 }
+function syncContents(){
+ const toc=reader.querySelector('.toc');
+ if(!toc||!toc.clientWidth)return;
+ const controls=reader.querySelectorAll('[data-action=scroll-toc]');
+ const overflow=toc.scrollWidth>toc.parentElement.clientWidth+1;
+ for(const b of controls)b.hidden=!overflow;
+ controls[0].disabled=toc.scrollLeft<2;
+ controls[1].disabled=toc.scrollLeft+toc.clientWidth>=toc.scrollWidth-2;
+}
+window.addEventListener('resize',syncContents);
 function drawChapters(e){
 
  const chapters=e.fields.map((f,i)=>({...f,i})).filter(f=>!chapterFilter||chapterFilter===f.status);
@@ -345,20 +420,24 @@ function drawChapters(e){
  const filled=chapters.filter(f=>!blank(f)),empty=chapters.filter(blank);
  const number=i=>String(i+1).padStart(2,'0');
  const entry=f=>`<article id="chapter${f.i}">
- <div class="chapter-title"><small>${number(f.i)}</small><h3>${escape(f.label)}</h3>${status(f)}
+ <div class="chapter-title">${/^第.+[章节回]/.test(f.label)?'':'<small>'+number(f.i)+'</small>'}<h3>${escape(f.label)}</h3>${status(f)}
  ${canEdit(e)?btn('field',icon('pen'),f.id,'title="编辑条目" aria-label="编辑条目" data-entity="'+escape(e.id)+'"'):''}</div>
  <p>${escape(f.value||'待补充')}</p>
  ${f.source||f.evidence?`<details><summary>讨论来源与依据</summary><blockquote>${escape(f.evidence)}<small>${escape(f.source)}</small></blockquote></details>`:''}</article>`;
  $('#entries').innerHTML=filled.map(entry).join('')+(empty.length?'<details class="blanks"><summary>待补充的空白条目 · '+empty.length+'</summary>'+empty.map(entry).join('')+'</details>':'')+(!chapters.length?'<p class="quiet">'+(chapterFilter?'暂无这类条目':'还没有写下内容。')+'</p>':'');
- $('.toc').innerHTML=btn('jump',icon(e.kind)+({character:'人物画卷',story:'卷首',world:'地理图鉴'})[e.kind],'intro')+filled.map(f=>btn('jump','<small>'+number(f.i)+'</small><span>'+escape(f.label)+'</span>','chapter'+f.i)).join('')+btn('jump',icon('related')+'关联档案','links');
- reader.querySelectorAll('[data-action=facet]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.id===chapterFilter));
+ $('.toc').innerHTML=filled.map(f=>btn('jump',escape(f.label),'chapter'+f.i,'title="'+escape(f.label)+'"')).join('')+
+   (!filled.length?btn('jump','全部条目','entries'):'')+btn('jump','关联档案','links');
+ $('.facets select').value=chapterFilter;
+ $('.toc button').setAttribute('aria-current','true');
+ $('.toc').onscroll=syncContents;
+ requestAnimationFrame(syncContents);
 }
 function redraw(){
  if(!reader.open)return;
  const e=all().find(x=>x.id===reader.dataset.id);
  if(!e)return;
- const pos=$('.paper').scrollTop,indexPos=$('.index').scrollTop,tocPos=$('.toc').scrollTop;
- drawReader(e);$('.paper').scrollTop=pos;$('.index').scrollTop=indexPos;$('.toc').scrollTop=tocPos;
+ const pos=$('.paper').scrollTop,tocPos=$('.toc').scrollLeft;
+ drawReader(e);$('.paper').scrollTop=pos;$('.toc').scrollLeft=tocPos;
 }
 
 function timeline(p,out){
@@ -414,16 +493,31 @@ case 'moment':{
  const owner=getEntity(node.dataset.owner),m=owner?.moments?.find(x=>x.id===id);
  return openDialog('时间线节点',(owner?'<p>'+escape(owner.name)+'</p>':choose('所属档案','entityId',all().filter(canEdit).map(x=>[x.id,x.name])))+field('事件','name',m?.name,'input','required')+field('时间或年代','when',m?.when)+field('排序值，按从小到大排列','order',m?.order??0,'input','type="number" step="any" required')+field('经过','note',m?.note,'textarea'),f=>update([{op:'moment.save',...Object.fromEntries(f),entityId:owner?.id||f.get('entityId'),id:m?.id,order:Number(f.get('order'))}]));
 }
-case 'pick':case 'compare':{
+case 'step-art':case 'pick':case 'compare':{
  const owner=getEntity(reader.dataset.id),list=arts(owner);
- if(name==='compare')compare=compare<0?(artIndex+1)%list.length:-1;
- else if(compare>=0&&Number(id)!==artIndex)compare=Number(id);
- else artIndex=Number(id);
- $('.gallery').outerHTML=gallery(owner);$('.paper').onscroll();return;
+ const pairing=compare>=0;
+ let next=Number(id);
+ if(name==='step-art'){
+   const step=i=>(i+Number(id)+list.length)%list.length;
+   next=step(pairing?compare:artIndex);
+   if(pairing&&next===artIndex)next=step(next);
+ }
+ if(name==='compare')compare=pairing?-1:(artIndex+1)%list.length;
+ else if(pairing)compare=next;
+ else artIndex=next;
+ $('.gallery').outerHTML=gallery(owner);
+ if(narrowReader.matches&&compare>=0)$('.paper').scrollTop=0;
+ arrangeArt();
+ const selected=$('.thumbs [aria-pressed=true]');
+ if(selected)selected.parentElement.scrollLeft=selected.offsetLeft-selected.parentElement.clientWidth/2;
+ const focus=name==='pick'?selected:reader.querySelector('[data-action="'+name+'"][data-id="'+id+'"]');
+ focus?.focus({preventScroll:true});
+ syncContents();$('.paper').onscroll();return;
 }
 case 'pin':{
  const pin=arts(getEntity(reader.dataset.id))[Number(node.dataset.art)].pins[Number(id)];
- $('.pinText').textContent=(Number(id)+1)+'　'+pin.text;return;
+ $('.pinText').textContent=(Number(id)+1)+'　'+pin.text;
+ $('.pinText').scrollTop=0;$('.art-tools').scrollTop=0;return;
 }
 case 'enlarge':{
  const src=arts(getEntity(reader.dataset.id))[Number(id)].src;
@@ -435,8 +529,8 @@ case 'art':{
  const owner=getEntity(reader.dataset.id),a=id===''?null:arts(owner)[Number(id)],pins=structuredClone(a?.pins||[]);
  const old=a?.id==='primary';
  const range=(label,key,min,max,value)=>'<label>'+label+'<input name="'+key+'" type="range" min="'+min+'" max="'+max+'" step=".1" value="'+value+'"></label>';
- const controls=a?'<div class="pinboard">'+picture(a.src)+'</div><p class="help-note">点图定位，填写说明。圆形预览用于星球和头像。</p><div id="markers"></div><div class="cutter"><div>'+picture(a.src)+'</div><section>'+range('横向','x',0,100,a.x??50)+range('纵向','y',0,100,a.y??50)+range('缩放','scale',1,4,a.scale??1)+'</section></div>':upload.replace('type="file"','type="file" required');
- openDialog(a?'画稿与标注':'添加画稿',controls+field('标题','name',a?.name,'input','required')+field('类别或版本','phase',a?.phase,'input','placeholder="立绘、表情、服装、旧版、废案…"')+field('记述','note',a?.note,'textarea')+'<label><span><input type="checkbox" name="cover" '+(!arts(owner).length||(a&&a.id===hero(owner)?.id)?'checked':'')+'> 设为星球封面</span></label><label><span><input type="checkbox" name="avatar" '+(a&&avatar(owner)?.id===a.id?'checked':'')+'> 设为详情头像</span></label>',async f=>{
+ const controls=a?'<div class="pinboard">'+picture(a.src)+'</div><p class="help-note">点图定位，填写说明。圆形预览用于星球和侧栏头像。</p><div id="markers"></div><div class="cutter"><div>'+picture(a.src)+'</div><section>'+range('横向','x',0,100,a.x??50)+range('纵向','y',0,100,a.y??50)+range('缩放','scale',1,4,a.scale??1)+'</section></div>':upload.replace('type="file"','type="file" required');
+ openDialog(a?'画稿与标注':'添加画稿',controls+field('标题','name',a?.name,'input','required')+field('类别或版本','phase',a?.phase,'input','placeholder="立绘、表情、服装、旧版、废案…"')+field('记述','note',a?.note,'textarea')+'<label><span><input type="checkbox" name="cover" '+(!arts(owner).length||(a&&a.id===hero(owner)?.id)?'checked':'')+'> 设为星球封面</span></label><label><span><input type="checkbox" name="avatar" '+(a&&avatar(owner)?.id===a.id?'checked':'')+'> 设为侧栏头像</span></label>',async f=>{
  const op={op:'art.save',entityId:owner.id,id:old?undefined:a?.id,name:f.get('name'),src:a?.src||await fileData(f.get('asset')),note:f.get('note'),phase:f.get('phase'),cover:!!f.get('cover'),avatar:!!f.get('avatar'),pins};
  if(a)for(const k of ['x','y','scale'])op[k]=Number(f.get(k));
  artIndex=!a||old?(owner.gallery||[]).length:Number(id);compare=-1;
@@ -462,14 +556,26 @@ case 'art':{
  }
  return;
 }
-case 'reading':reader.classList.toggle('immersed');$('.paper').onscroll();node.textContent=reader.classList.contains('immersed')?'退出阅读':'沉浸阅读';return;
+case 'reading':{
+ const paper=$('.paper'),first=[...paper.querySelectorAll('article')].find(x=>x.getBoundingClientRect().bottom>paper.getBoundingClientRect().top);
+ const atTop=paper.scrollTop<20;
+ const offset=first?.getBoundingClientRect().top;
+ const immersed=reader.classList.toggle('immersed');
+ node.textContent=immersed?'退出阅读':'沉浸阅读';syncContents();
+ if(!atTop&&first)paper.scrollTop+=first.getBoundingClientRect().top-offset;
+ if(atTop)paper.scrollTop=0;
+ paper.onscroll();return;
+}
  case 'library':return shelf();
  case 'dismiss':return node.closest('dialog').close();
  case 'demo':location.href=location.pathname+(isDemo()?'':'?demo=1');return;
  case 'import':$('#import-file').click();return;
  case 'leave':return leave();
+ case 'scroll-toc':{
+   const toc=$('.toc');
+   toc.scrollBy({left:Number(id)*toc.clientWidth*.8,behavior:motionOK()?'smooth':'instant'});return;
+ }
  case 'jump':return jump(id);
- case 'facet':chapterFilter=id;drawChapters(all().find(x=>x.id===reader.dataset.id));return jump('progress');
  case 'zoom':{
    const d=$('#image-view');
    d.innerHTML=btn('dismiss','×','','aria-label="关闭大图"')+'<button type="button" data-action="magnify" aria-label="切换原始尺寸"><img referrerpolicy="no-referrer" src="'+cover(e)+'" alt="参考图"></button>';
